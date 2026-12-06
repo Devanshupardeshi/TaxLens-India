@@ -36,7 +36,7 @@ SUBSETS = ROOT / "eval" / "subsets.yaml"
 DEFAULT_DEST = ROOT / "data" / "raw"
 
 # Identify honestly. Hosts that refuse this client are handled with `manual: true`.
-USER_AGENT = "TaxLens-corpus/0.1 (+https://github.com/Devanshupardeshi/TaxLens-India)"
+USER_AGENT = "TaxLens-India-corpus/0.1 (+https://github.com/Devanshupardeshi/TaxLens-India)"
 TIMEOUT = httpx.Timeout(60.0, connect=15.0)
 RETRIES = 3
 BACKOFF_SECONDS = 2.0

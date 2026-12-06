@@ -1,172 +1,42 @@
-# TaxLens
+# TaxLens India
 
-![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)
-[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
+TaxLens India is a document research and review tool for Indian tax law. It searches the Income-tax Acts, CBDT circulars, and GST notifications, then checks each answer's citations against the retrieved sources.
 
-**An AI tax & legal document assistant for Indian tax law.** It answers questions about the
-Income-tax Acts (1961 and 2025), CBDT circulars and GST notifications, and every answer cites its
-sources. It reviews uploaded client documents, and it masks personal data (PAN, Aadhaar, GSTIN,
-names, phone numbers) **before** any text reaches an LLM.
+- Ask questions about the public corpus or calculate tax for FY 2025–26.
+- Review uploaded documents for findings tied to the source material.
+- Mask Indian identifiers such as PAN, Aadhaar, and GSTIN before client text is indexed or sent to a language model.
+- Manage users and documents in separate workspaces with audit logs.
 
-> **Status:** 🚧 Sprints 1–3 done ([retro 1](docs/retros/sprint-1.md),
-> [retro 3](docs/retros/sprint-3.md)). Finished: ingestion of the
-> public corpus (Acts, circulars, GST notifications) into a Pinecone hybrid index (BGE + SPLADE,
-> RRF section boost), a Gemini → Groq LLM factory, and `POST /ask`, which answers with validated
-> `[S#]` citations or "not found". Sprint 2, days 7–8: the LangGraph router (qa / calc / refuse)
-> with guards and a citation retry loop, and a deterministic FY 2025-26 tax calculator (the LLM
-> only extracts the inputs). Days 9–10: a 100-question golden set checked against the source text,
-> deterministic evaluators plus an LLM judge, and an eval runner. Day 11: Phoenix tracing
-> (one trace per request, `trace_id` + `X-Request-Id` in responses), LangSmith datasets and
-> experiments, and an eval gate that fails on floors or regressions. Day 12: a retrieval
-> experiment runner (E1–E4) on an offline hybrid index; the runs themselves and the first eval
-> baseline are still to do ([eval results](#eval-results)). Sprint 2 is done
-> ([retro](docs/retros/sprint-2.md)). Sprint 3, day 13: PII masking for Indian documents (PAN,
-> Aadhaar, GSTIN, IFSC, bank account, phone, email, names) and `POST /redact`. Day 14:
-> every question is masked before the LLM or a trace sees it (a CI test fails if PII reaches a
-> span), prompt injections are refused, and suspicious chunks are kept out of retrieval. Day 15:
-> OAuth2 password login with JWTs, scopes on every route (`ask`, `redact`, ...) and workspace
-> membership checked against the database on each request. Day 16: client workspaces are isolated
-> in Pinecone and the repository (a cross-tenant test per layer), every API call writes one
-> append-only audit row that admins can list, and documents can be deleted everywhere. Day 17:
-> `POST /ingest` stores uploads in Blob and queues them; a worker (`--loop` locally, `--once` as a
-> job, poison queue after 5 failures) masks client text before chunking and indexes it; and
-> `POST /review` returns masked findings that cite the public corpus. Day 18: `docker compose up`
-> runs the whole stack (models baked into the image, migrations on start, health checks), the
-> Cosmos DB repository passes the same contract tests as SQLite (on the emulator in CI), and a
-> smoke script runs the demo end to end. Sprint 4, day 19: `infra/deploy.sh` provisions the
-> Azure foundations (storage + queues, Event Grid, free-tier Cosmos DB, Key Vault, a managed
-> identity with data-plane roles) and is safe to re-run; it's tested against a fake `az`, and the
-> first real run is still to do. Next: day 20, the API and indexer on Container Apps
-> ([progress](docs/04-build-guide.md#week-4--azure--cicd-with-the-eval-gate)).
+## Run locally
 
-## Why it's interesting
-
-- **Citations are enforced, not just requested.** Every `[S1]` reference is checked against the
-  retrieved sources. An answer whose citations don't check out is never returned as a sourced answer.
-- **An eval gate in CI.** A golden set of about 100 questions runs on every PR, and the PR fails if
-  retrieval or answer accuracy drops below a threshold.
-- **PII masking first.** Presidio plus custom Indian recognizers mask PII before any LLM call and
-  before anything is traced.
-- **Hybrid retrieval.** Pinecone combines dense (BGE) and sparse (SPLADE) vectors, with
-  a boost for exact section matches such as `80C`, `194J` and `Circular 3/2025`.
-- **Multi-tenant.** Each client workspace gets its own Pinecone namespace, and every repository
-  call is scoped to a workspace. There is also an append-only audit log.
-
-## Stack (free tiers to start)
-
-| Concern | Choice |
-|---------|--------|
-| API | FastAPI, OAuth2 + JWT, OpenAPI docs |
-| Orchestration | LangGraph router: Q&A / document review / tax calculator |
-| Ingestion | LlamaIndex, PyMuPDF, section-aware chunking |
-| LLMs | Gemini API (primary), Groq (fallback), Ollama (local Llama) |
-| Embeddings | FastEmbed, run locally: `bge-small-en-v1.5` (dense) + SPLADE (sparse) |
-| Vector DB | Pinecone serverless (Starter plan), one namespace per workspace |
-| App data | SQLite (local/CI) and Azure Cosmos DB (free tier), behind a `Repository` interface |
-| Async indexing | Azure Storage Queue → Container Apps Job |
-| Hosting / secrets | Azure Container Apps, Key Vault, managed identity |
-| Evals / tracing | Golden set + LangSmith experiments, Arize Phoenix |
-| CI/CD | GitHub Actions: lint → test → eval gate → Docker build → deploy |
-
-## Quick start
-
-The whole stack (API, indexing worker, Azurite for Blob + Queue, Phoenix for traces) in Docker:
+Install Docker Desktop, then clone the repository and copy the example settings in PowerShell.
 
 ```powershell
-# prerequisites: Docker Desktop
-Copy-Item .env.example .env               # fill in the free-tier keys: GOOGLE_API_KEY / GROQ_API_KEY,
-                                          # PINECONE_API_KEY (it starts without them, but can't answer)
-docker compose up -d --build              # API on http://localhost:8000/docs, Phoenix on :6006
+git clone https://github.com/Devanshupardeshi/TaxLens-India.git
+Set-Location TaxLens-India
+Copy-Item .env.example .env
+```
+
+For hosted retrieval and answers, set `PINECONE_API_KEY` and a model provider key in `.env` before starting the stack.
+
+```powershell
+docker compose up -d --build
 docker compose exec api python -m scripts.create_user --email you@example.com --admin
-.\scripts\smoke.ps1                      # or scripts/smoke.sh: user -> /ask -> /ingest -> /review
 ```
 
-For development, with Python 3.12 and [uv](https://docs.astral.sh/uv/):
+Open the [local API documentation](http://localhost:8000/docs) to try the endpoints. The [local setup guide](docs/03-local-setup.md) covers corpus indexing, provider configuration, and running outside Docker.
 
-```powershell
-uv sync                                   # .venv with exact versions from uv.lock
-# or: py -3.12 -m venv .venv; .venv\Scripts\activate; python -m pip install -r requirements-dev.txt
-uv run pytest                             # unit + contract tests (SQLite and a Cosmos fake)
-docker compose up -d azurite phoenix      # just the emulators, then:
-uv run alembic upgrade head; uv run uvicorn taxlens.main:app --reload
-```
-
-Full setup: [docs/03-local-setup.md](docs/03-local-setup.md).
-
-## Project layout
-
-```text
-taxlens/        application package (api, agent, ingestion, retrieval, llm, tools, security, storage, worker, ...)
-tests/          unit / integration / eval tests
-eval/           golden set, evaluators, thresholds for the CI gate
-data/           source manifest (PDFs are downloaded, not committed)
-scripts/        download, seed, init Pinecone, create user
-infra/          Azure provisioning
-docs/           architecture and build guide
-```
-
-Details: [docs/02-project-structure.md](docs/02-project-structure.md).
+With Python 3.12 and `uv`, run `uv sync` followed by `uv run pytest` for the tests.
 
 ## Documentation
 
-| | |
-|---|---|
-| [Architecture](docs/01-architecture.md) | System design, Pinecone hybrid search, data model, decisions |
-| [Build guide](docs/04-build-guide.md) | 5-week plan with code skeletons |
-| [API reference](docs/05-api-reference.md) | `/ask`, `/review`, `/redact`, `/ingest` contracts |
-| [Evaluation](docs/06-evaluation.md) | Golden set, metrics, CI eval gate |
-| [Security & compliance](docs/07-security-compliance.md) | PII masking, isolation, audit, prompt injection |
-| [Deployment & CI/CD](docs/08-deployment-cicd.md) | Azure (free tiers) + GitHub Actions |
+- [Architecture and project structure](docs/README.md)
+- [API endpoints](docs/05-api-reference.md)
+- [Evaluation suite](docs/06-evaluation.md)
+- [Data handling and security](docs/07-security-compliance.md)
+- [Deployment setup](docs/08-deployment-cicd.md)
 
-## Eval results
-
-> **No live numbers yet.** The eval pipeline is complete, but the full run (and with it
-> `eval/baseline.json`) needs the Pinecone, Gemini/Groq and LangSmith keys. The offline retrieval
-> experiments need no keys; their first run was stopped by low memory and is still to do. Every
-> cell below is filled from a recorded run, never estimated.
-
-**How it's measured** ([details](docs/06-evaluation.md)): a 100-question golden set, each
-answer checked against the source text (Act sections, old→new Act mappings, CBDT circulars, GST
-notifications, calculations, multi-hop and out-of-scope questions). Deterministic evaluators score
-retrieval and citations, and an LLM judge from a different provider scores answer correctness.
-CI fails a PR that drops below a floor or regresses against the baseline.
-
-| metric | floor | current |
-|---|---:|---:|
-| hit@5 | 0.85 | pending |
-| citation precision | 0.85 | pending |
-| citation validity | 0.98 | pending |
-| must-include rate | 0.75 | pending |
-| answer correctness (judge) | 0.70 | pending |
-| refusal accuracy | 0.85 | pending |
-| calculator exact match | 1.00 | pending |
-
-### Retrieval experiments
-
-Each experiment changes one setting. `uv run python -m eval.experiments E1 E1b` runs them
-offline on a local index that scores exactly like the Pinecone one (BGE + SPLADE, `alpha`-weighted,
-RRF section boost); `--backend pinecone --full --langsmith` reruns them live as LangSmith
-experiments.
-
-| id | question | values | result | write-up |
-|----|----------|--------|--------|----------|
-| E1 | dense vs sparse weight (`HYBRID_ALPHA`) | 1.0 / 0.7 / 0.5 / 0.3 / 0.0 | pending | [E1](docs/experiments/E1-alpha.md) |
-| E1b | section-boost query on/off | on / off × each alpha | pending | [E1](docs/experiments/E1-alpha.md) |
-| E2 | chunk size | 256 / 512 / 1024 | pending | [E2–E4](docs/experiments/E2-E4.md) |
-| E3 | contextual chunk header | on / off | pending | [E2–E4](docs/experiments/E2-E4.md) |
-| E4 | chunks sent to the LLM (`k`) | 4 / 8 / 12 | pending | [E2–E4](docs/experiments/E2-E4.md) |
-
-Current defaults: `alpha = 0.5`, chunk 512 / overlap 64, header on, section boost on, `k = 8`.
-They change only when an experiment says so. A Phoenix trace screenshot comes with the first
-live run.
-
-## Data handling
-
-- The public corpus is Government of India publications, cited with source URLs.
-- Client documents are masked before they are chunked, embedded or sent to an LLM.
-- Free tiers of LLM providers may retain prompts. Use paid tiers or the local Ollama model for
-  real client data. On the Pinecone Starter plan, data is hosted in the US.
-- Outputs are informational and **not tax or legal advice**.
+Outputs are for research and document review. Consult a qualified professional for tax or legal advice.
 
 ## License
 

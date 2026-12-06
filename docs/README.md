@@ -1,6 +1,6 @@
-# TaxLens Documentation
+# TaxLens India Documentation
 
-TaxLens is a tax and legal document assistant for Indian tax law. It answers questions about the
+TaxLens India is a tax and legal document assistant for Indian tax law. It answers questions about the
 Income-tax Act, CBDT circulars and GST notifications, and every answer cites its sources. It also
 reviews uploaded client documents. Personal data (PAN, Aadhaar, GSTIN, names, phone numbers) is
 masked **before** any text reaches an LLM.

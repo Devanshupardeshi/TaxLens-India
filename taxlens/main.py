@@ -17,7 +17,7 @@ def create_app() -> FastAPI:
     configure_logging()
     setup_tracing()  # no-op without PHOENIX_COLLECTOR_ENDPOINT
     app = FastAPI(
-        title="TaxLens",
+        title="TaxLens India",
         version=__version__,
         description=(
             "Tax & legal document assistant for Indian tax law. "
