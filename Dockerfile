@@ -1,0 +1,46 @@
+FROM python:3.12-slim
+
+# Pin a specific uv version tag once the project stabilises
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    PATH="/app/.venv/bin:$PATH" \
+    FASTEMBED_CACHE_PATH=/app/.models \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app
+
+# The app user owns only what it writes: the SQLite volume and the model cache. Everything else
+# stays root-owned and read-only (and no `chown -R` layer duplicates the venv in the image).
+RUN useradd --create-home --uid 10001 appuser \
+    && mkdir -p /app/var /app/.models \
+    && chown appuser /app/var /app/.models
+
+# 1) dependencies (cached layer). Uses the lockfile when present. The project itself is code under
+#    /app, imported from the working directory, so it is not installed into the venv.
+COPY pyproject.toml .python-version uv.lock* ./
+RUN if [ -f uv.lock ]; then uv sync --frozen --no-dev --no-install-project; \
+    else uv sync --no-dev --no-install-project; fi
+
+# 2) bake the embedding models into the image (as the app user, who reads them at runtime), so
+#    containers never download them at startup. Keep the names in step with taxlens/config.py.
+USER appuser
+RUN python -c "from fastembed import TextEmbedding, SparseTextEmbedding; \
+TextEmbedding('BAAI/bge-small-en-v1.5', cache_dir='/app/.models'); \
+SparseTextEmbedding('prithivida/Splade_PP_en_v1', cache_dir='/app/.models')"
+USER root
+
+# 3) application code (root-owned, read-only for the app user)
+COPY taxlens ./taxlens
+COPY migrations ./migrations
+COPY data/sources.yaml ./data/sources.yaml
+COPY alembic.ini ./
+# Operator scripts: `docker compose exec api python -m scripts.create_user ...` (smoke test, setup)
+COPY scripts/create_user.py scripts/init_cosmos.py ./scripts/
+
+USER appuser
+
+EXPOSE 8000
+# docker-compose.yml runs migrations first for the SQLite stack; in Azure (Cosmos DB) there are none.
+CMD ["uvicorn", "taxlens.main:app", "--host", "0.0.0.0", "--port", "8000"]

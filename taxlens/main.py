@@ -1,0 +1,39 @@
+"""FastAPI application factory.
+
+Run locally:  uv run uvicorn taxlens.main:app --reload   ->  http://localhost:8000/docs
+"""
+
+from fastapi import FastAPI
+
+from taxlens import __version__
+from taxlens.api.errors import install_error_handlers
+from taxlens.api.middleware import RequestIdMiddleware
+from taxlens.api.routes import admin, ask, auth, health, ingest, redact, review
+from taxlens.logging_config import configure_logging
+from taxlens.observability.tracing import setup_tracing
+
+
+def create_app() -> FastAPI:
+    configure_logging()
+    setup_tracing()  # no-op without PHOENIX_COLLECTOR_ENDPOINT
+    app = FastAPI(
+        title="TaxLens",
+        version=__version__,
+        description=(
+            "Tax & legal document assistant for Indian tax law. "
+            "Cited answers, document review and PII masking."
+        ),
+    )
+    app.add_middleware(RequestIdMiddleware)
+    install_error_handlers(app)
+    app.include_router(health.router)
+    app.include_router(auth.router)
+    app.include_router(ask.router)
+    app.include_router(redact.router)
+    app.include_router(ingest.router)
+    app.include_router(review.router)
+    app.include_router(admin.router)
+    return app
+
+
+app = create_app()

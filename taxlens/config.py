@@ -1,0 +1,105 @@
+"""Application settings. This is the ONLY module that reads environment variables.
+
+See docs/02-project-structure.md § 2.3.
+"""
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import SecretStr, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+Provider = Literal["gemini", "groq", "ollama"]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    app_env: Literal["local", "ci", "prod"] = "local"
+    log_level: str = "INFO"
+
+    # ── LLM (free tiers: Gemini API, Groq; Ollama is local) ──────────
+    llm_provider: Provider = "gemini"
+    llm_model: str = "gemini-2.5-flash"
+    llm_fallback_provider: Provider | None = "groq"
+    llm_fallback_model: str = "llama-3.3-70b-versatile"
+    judge_provider: Provider = "groq"  # eval judge must differ from the answer model
+    judge_model: str = "llama-3.3-70b-versatile"
+    ollama_base_url: str = "http://localhost:11434"
+    google_api_key: SecretStr | None = None  # Gemini API
+    groq_api_key: SecretStr | None = None
+    llm_timeout_seconds: float = 60.0
+    llm_max_retries: int = 2  # per provider, before the fallback is tried
+
+    # ── Embeddings (local, FastEmbed) ────────────────────────────────
+    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    embedding_dim: int = 384
+    sparse_model: str = "prithivida/Splade_PP_en_v1"
+    fastembed_cache_path: str = ".models"  # ONNX model files, downloaded on first use
+
+    # ── Chunking (applied at ingestion: re-seed after changing) ──────
+    chunk_size: int = 512  # tokens, including the contextual header
+    chunk_overlap: int = 64
+    contextual_header: bool = True  # "Act | Section 80C: ..." prepended to every chunk
+
+    # ── Vector store (Pinecone Starter plan) ─────────────────────────
+    vector_backend: Literal["pinecone", "qdrant", "oracle"] = "pinecone"
+    # Passed to the SDK explicitly: values in .env are not exported to the process environment.
+    pinecone_api_key: SecretStr | None = None
+    pinecone_index: str = "taxlens-dev"
+    pinecone_cloud: str = "aws"  # the Starter plan offers one cloud/region
+    pinecone_region: str = "us-east-1"
+    pinecone_namespace_prefix: str = ""  # CI sets "ci-<run_id>-"
+    hybrid_alpha: float = 0.5  # 1 = dense only, 0 = sparse only
+    retrieval_k: int = 8
+    section_boost: bool = True  # second, section-filtered query merged by RRF
+    qdrant_url: str = "http://localhost:6333"
+    oracle_dsn: str = "localhost:1521/FREEPDB1"
+    oracle_user: str = "taxlens"
+    oracle_password: SecretStr = SecretStr("taxlens")
+
+    # ── App data: SQLite locally / CI, Cosmos DB (free tier) in Azure ─
+    db_backend: Literal["sqlite", "cosmos"] = "sqlite"
+    sqlite_path: str = "var/taxlens.db"
+    cosmos_endpoint: str | None = None
+    cosmos_key: SecretStr | None = None  # emulator only; Azure uses managed identity
+    cosmos_database: str = "taxlens"
+
+    # ── Blob + Queue (Azurite locally) ───────────────────────────────
+    azure_storage_connection_string: SecretStr | None = None
+    azure_storage_account_url: str | None = None
+    azure_storage_queue_url: str | None = None
+    azure_client_id: str | None = None  # user-assigned managed identity (Container Apps)
+    blob_container: str = "documents"
+    ingest_queue: str = "ingest-jobs"
+    poison_queue: str = "ingest-poison"
+    max_upload_mb: int = 25
+    # Seconds a received job stays hidden. Must exceed the slowest ingest (the big Act), or a
+    # second execution picks the same document up while the first is still on it.
+    worker_visibility_timeout: int = 900
+
+    # ── Auth ─────────────────────────────────────────────────────────
+    jwt_secret: SecretStr = SecretStr("change-me")
+    jwt_algorithm: str = "HS256"
+    jwt_expire_minutes: int = 60
+
+    # ── Observability ────────────────────────────────────────────────
+    phoenix_collector_endpoint: str | None = "http://localhost:6006/v1/traces"
+    langsmith_project: str = "taxlens"
+    langsmith_api_key: SecretStr | None = None  # datasets + experiments (free Developer plan)
+
+    @model_validator(mode="after")
+    def _real_jwt_secret_in_prod(self) -> "Settings":
+        """Anyone who knows the default secret could sign their own admin token."""
+        secret = self.jwt_secret.get_secret_value()
+        if self.app_env == "prod" and len(secret.encode()) < 32:  # also rejects "change-me"
+            raise ValueError("JWT_SECRET must be set to a random value of at least 32 bytes")
+        return self
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+settings = get_settings()

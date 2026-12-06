@@ -1,0 +1,79 @@
+x-app-env: &app-env
+  DB_BACKEND: sqlite
+  SQLITE_PATH: /app/var/taxlens.db
+  AZURE_STORAGE_CONNECTION_STRING: "DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://azurite:10000/devstoreaccount1;QueueEndpoint=http://azurite:10001/devstoreaccount1;"
+  PHOENIX_COLLECTOR_ENDPOINT: http://phoenix:6006/v1/traces
+  OLLAMA_BASE_URL: http://ollama:11434
+  # PINECONE_API_KEY / PINECONE_INDEX come from .env (Pinecone is a cloud service)
+
+services:
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite
+    command: azurite --blobHost 0.0.0.0 --queueHost 0.0.0.0 --skipApiVersionCheck --loose
+    ports: ["10000:10000", "10001:10001"]
+
+  phoenix:
+    image: arizephoenix/phoenix:latest
+    ports: ["6006:6006", "4317:4317"]
+
+  api:
+    build: .
+    image: taxlens:local                 # the worker reuses this image: built once
+    env_file: [{ path: .env, required: false }]   # a fresh clone runs without one
+    environment: *app-env
+    ports: ["8000:8000"]
+    volumes: [appdata:/app/var]          # SQLite file, shared with the worker
+    depends_on:
+      azurite: { condition: service_started }
+      phoenix: { condition: service_started }
+    # Migrations first: the worker only starts once this is healthy, so they never race.
+    command: sh -c "alembic upgrade head && exec uvicorn taxlens.main:app --host 0.0.0.0 --port 8000"
+    healthcheck:                         # the slim image has no curl
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 60s
+
+  # Indexes uploads: POST /ingest -> Azurite blob + queue -> this worker -> Pinecone
+  worker:
+    image: taxlens:local
+    env_file: [{ path: .env, required: false }]
+    environment: *app-env                # traced as the taxlens-worker project
+    volumes: [appdata:/app/var]
+    depends_on:
+      azurite: { condition: service_started }
+      api: { condition: service_healthy }   # migrated database, then the loop
+    command: python -m taxlens.worker.indexer --loop
+
+  # ── optional profiles ─────────────────────────────
+  # Repository contract tests on Cosmos DB: up -d cosmos, then `uv run pytest -m cosmos`.
+  # HTTP on 8081 (gateway), 1234 (Data Explorer); health probes on 8080 (/ready).
+  cosmos:
+    image: mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator:vnext-latest
+    profiles: ["cosmos"]
+    ports: ["8081:8081", "1234:1234", "8082:8080"]
+
+  ollama:
+    image: ollama/ollama
+    profiles: ["local-llm"]
+    ports: ["11434:11434"]
+    volumes: [ollama:/root/.ollama]
+
+  qdrant:
+    image: qdrant/qdrant
+    profiles: ["qdrant"]
+    ports: ["6333:6333"]
+
+  oracle:
+    image: gvenzl/oracle-free:slim
+    profiles: ["oracle"]
+    environment:
+      ORACLE_PASSWORD: taxlens
+      APP_USER: taxlens
+      APP_USER_PASSWORD: taxlens
+    ports: ["1521:1521"]
+
+volumes:
+  appdata: {}
+  ollama: {}
