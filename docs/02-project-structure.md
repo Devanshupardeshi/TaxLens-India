@@ -1,13 +1,13 @@
 # 2. Project structure
 
-TaxLens uses a basic Python layout: one importable package (`taxlens/`) at the repo root, with
+TaxLens India uses a basic Python layout with one importable package (`taxlens/`) at the repo root, with
 tests, evals, scripts, infra and docs next to it. There is no `src/` folder and no build step.
 `uv` manages the virtualenv, and you run modules with `python -m taxlens....`.
 
 ## 2.1 Folder tree
 
 ```text
-TaxLens/
+TaxLens-India/
 ├── pyproject.toml              # dependencies + ruff/mypy/pytest config (managed by uv)
 ├── uv.lock                     # pinned versions — commit this
 ├── requirements.txt            # same runtime deps for pip users (keep in sync with pyproject)

@@ -269,14 +269,14 @@ uv run python -m taxlens.mcp_server.server
 uv run mcp dev taxlens/mcp_server/server.py
 ```
 
-Generic MCP client config (adapt it to your Hermes agent's config format):
+Adapt this MCP client configuration to your agent and replace the example checkout path.
 
 ```json
 {
   "mcpServers": {
     "taxlens": {
       "command": "uv",
-      "args": ["--directory", "E:/TaxLens", "run", "python", "-m", "taxlens.mcp_server.server"],
+      "args": ["--directory", "C:/projects/TaxLens-India", "run", "python", "-m", "taxlens.mcp_server.server"],
       "env": {
         "TAXLENS_API_URL": "http://localhost:8000",
         "TAXLENS_SERVICE_TOKEN": "<POST /auth/token as the user made with scripts/create_user.py --service>",

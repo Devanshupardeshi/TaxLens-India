@@ -5,11 +5,10 @@ issues and reviewed PRs. Together they form the evidence trail for the "Agile" l
 
 ## 10.1 GitHub Projects board
 
-Create a **Project (board view)** linked to the repo:
+Create a **Project (board view)** and link it to the repository in GitHub.
 
 ```powershell
-gh repo create TaxLens --private --source . --push
-gh project create --owner "@me" --title "TaxLens"
+gh project create --owner "@me" --title "TaxLens India"
 ```
 
 | Column | Meaning | Rule |

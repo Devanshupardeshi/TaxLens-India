@@ -239,7 +239,7 @@ az role assignment create --assignee $APP_ID --role Contributor \
 az ad app federated-credential create --id $APP_ID --parameters '{
   "name": "gh-main",
   "issuer": "https://token.actions.githubusercontent.com",
-  "subject": "repo:<github-user>/TaxLens:environment:production",
+  "subject": "repo:<github-user>/TaxLens-India:environment:production",
   "audiences": ["api://AzureADTokenExchange"]
 }'
 ```
