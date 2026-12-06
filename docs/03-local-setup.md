@@ -15,85 +15,17 @@
 > Python 3.14 is new, and some ML libraries may not have wheels for it yet. Pin 3.12 for this
 > project with `.python-version`. `uv` downloads it automatically and leaves your system Python alone.
 
-## 3.2 Create the project
+## 3.2 Clone and install
 
 ```powershell
-cd E:\TaxLens
-git init
-uv init --app --python 3.12 --name taxlens   # basic layout, no src/, no build backend
-Remove-Item main.py                          # uv's hello-world; we use taxlens/main.py
-mkdir taxlens, tests, eval, data, scripts, infra, migrations
+git clone https://github.com/Devanshupardeshi/TaxLens-India.git
+Set-Location TaxLens-India
+uv sync --frozen
 ```
 
-### Dependencies
-
-The full list is already in `pyproject.toml` / `uv.lock`, with a pip-friendly copy in
-`requirements.txt` and `requirements-dev.txt`. Run `uv sync` (or
-`python -m pip install -r requirements-dev.txt`). The commands below show how each group was added;
-use the same pattern (`uv add <pkg>`, then update `requirements.txt`) for new packages.
-
-```powershell
-# API + data
-uv add fastapi "uvicorn[standard]" pydantic-settings python-multipart sqlalchemy alembic pyyaml httpx
-
-# Vector DB + cloud app database
-uv add pinecone azure-cosmos
-
-# Ingestion (LlamaIndex) + embeddings
-uv add llama-index-core llama-index-readers-file llama-index-embeddings-fastembed pymupdf fastembed
-
-# Orchestration + LLM providers
-uv add langgraph langchain-core langchain-google-genai langchain-groq langchain-ollama
-
-# Security
-uv add pyjwt "pwdlib[argon2]" presidio-analyzer presidio-anonymizer spacy
-uv add "en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl"
-
-# Azure (Blob, Queue, Key Vault, managed identity)
-uv add azure-storage-blob azure-storage-queue azure-identity azure-keyvault-secrets
-
-# Observability + eval
-uv add arize-phoenix-otel openinference-instrumentation-langchain openinference-instrumentation-llama-index langsmith
-
-# MCP
-uv add mcp
-
-# Dev
-uv add --dev pytest pytest-asyncio pytest-cov ruff mypy types-PyYAML
-```
-
-> The spaCy model is installed as a URL dependency so it lands in `uv.lock` and in the Docker
-> image. `python -m spacy download` would need `pip`, which `uv` virtualenvs don't include. Check
-> the spaCy models release page for the version that matches your installed spaCy.
-
-### Tool config in `pyproject.toml`
-
-Add these sections under what `uv` generated:
-
-```toml
-[tool.ruff]
-line-length = 100
-target-version = "py312"
-
-[tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP", "S", "ASYNC"]   # S = bandit security rules
-ignore = ["S101"]                                     # allow assert in tests
-
-[tool.mypy]
-python_version = "3.12"
-ignore_missing_imports = true
-strict_optional = true
-
-[tool.pytest.ini_options]
-pythonpath = ["."]
-testpaths = ["tests"]
-markers = [
-  "integration: needs Azurite and a Pinecone API key (uses a throwaway namespace)",
-  "cosmos: needs the Cosmos DB emulator (docker compose --profile cosmos up -d)",
-  "eval: calls real LLMs; run only in the eval job",
-]
-addopts = "-m 'not eval'"
-```
+The repository includes the Ruff, mypy, and pytest settings in `pyproject.toml`. The lockfile
+includes the spaCy model used for document masking. If you use pip, create a Python 3.12 virtual
+environment and install `requirements-dev.txt` from the repository root.
 
 ## 3.3 `.env.example`
 
